@@ -1,0 +1,30 @@
+name: Integrity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  gate:
+    name: Repo integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Prisma history must replay against schema
+        working-directory: packaging/npm/token-free-gateway/agentmesh
+        run: |
+          npx --yes prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --exit-code
+
+      - name: Integrity engine (P0/P1 fail-closed)
+        run: node --experimental-strip-types scripts/integrity-check.mjs

@@ -1,0 +1,62 @@
+# Drop into koraussie7/MuhanAI as .github/workflows/integrity.yml
+name: Integrity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  gate:
+    name: Repo integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: packaging/npm/token-free-gateway/agentmesh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prisma history must replay against schema
+        working-directory: packaging/npm/token-free-gateway/agentmesh
+        run: |
+          npx --yes prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --exit-code
+
+      - name: Ban hardcoded 12,482 telemetry
+        working-directory: .
+        run: |
+          if git grep -nE '12,?482' -- '*.ts' '*.tsx' '*.md' ':!**/integrity/**' ':!**/*mesh-stats*'; then
+            echo "Hardcoded peer count found. Route through a demo-labeled helper."
+            exit 1
+          fi
+
+      - name: Single lockfile
+        working-directory: .
+        run: |
+          count=$(git ls-files | grep -E '(pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$' | wc -l)
+          echo "lockfiles=$count"
+          test "$count" -eq 1
+
+      - name: No wrangler account cache
+        working-directory: .
+        run: |
+          if git ls-files | grep -E '\.wrangler/|wrangler-account\.json'; then
+            exit 1
+          fi
+
+      - name: Auth hook returns after 401
+        working-directory: .
+        run: |
+          file=packaging/npm/token-free-gateway/agentmesh/services/api/src/server.ts
+          grep -q 'return reply.code(401)' "$file"
+          grep -q 'timingSafeEqual' "$file"
+
+      - name: Quota routes are not public
+        working-directory: .
+        run: |
+          file=packaging/npm/token-free-gateway/agentmesh/services/api/src/server.ts
+          ! grep -n 'PUBLIC_PATH_PREFIXES' -A 20 "$file" | grep -E '/api/(computer-use|llm|quorum)'
